@@ -1,4 +1,20 @@
 # Copy to terraform.tfvars for local overrides (never commit terraform.tfvars).
-aws_region   = "ap-south-1"
-project_name = "cloudbridge"
-environment  = "dev"
+aws_region          = "ap-south-1"
+availability_zone   = "ap-south-1a"
+project_name        = "cloudbridge"
+environment         = "dev"
+vpc_cidr            = "10.0.0.0/16"
+public_subnet_cidr  = "10.0.1.0/24"
+private_subnet_cidr = "10.0.2.0/24"
+app_port            = 8080
+
+# Example restricted ingress rule (replace with your trusted CIDR; never use 0.0.0.0/0 for SSH)
+# public_ingress_rules = {
+#   admin_https = {
+#     description = "Allow HTTPS from office/trusted IP"
+#     from_port   = 443
+#     to_port     = 443
+#     ip_protocol = "tcp"
+#     cidr_ipv4   = "203.0.113.10/32"
+#   }
+# }

@@ -10,7 +10,7 @@ Developer → GitHub Pull Request → Atlantis → Terraform Plan → Security S
 
 ## Project Status
 
-Currently completing **Phase 1 (Environment Verification)** and **Phase 2 (Terraform Provider Configuration)**.
+Completed **Phase 1 (Environment Verification)**, **Phase 2 (Terraform Provider Configuration)**, and **Phase 3 (AWS Networking — Planned & Validated, Not Applied)**.
 See [docs/environment-report.md](docs/environment-report.md) and [docs/implementation-report.md](docs/implementation-report.md) for verified status, tool versions, and milestone evidence.
 
 ## Repository Structure
@@ -66,14 +66,23 @@ aws configure get region
 az account show --output table
 ```
 
-### 2. Validate AWS Networking Terraform Stack
+### 2. Validate & Plan AWS Networking Stack
+
+The AWS networking stack (`aws/networking`) consumes the reusable VPC module (`modules/aws-vpc`) to define:
+- VPC `10.0.0.0/16` in `ap-south-1` (`ap-south-1a` configurable via `var.availability_zone`)
+- Public subnet `10.0.1.0/24` with Internet Gateway route (`0.0.0.0/0`)
+- Private subnet `10.0.2.0/24` with local-only route table (no NAT Gateway)
+- Restricted default, public-tier, and private-tier security groups (no `0.0.0.0/0` SSH or DB access)
 
 ```bash
 cd aws/networking
-terraform fmt -check
-terraform init
+terraform fmt -check -recursive
+terraform init -input=false
 terraform validate
+terraform plan -input=false
 ```
+
+> **Note:** Do not run `terraform apply` without explicit review and approval.
 
 ### 3. Validate Azure Networking Terraform Stack
 

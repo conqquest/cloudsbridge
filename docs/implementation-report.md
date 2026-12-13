@@ -48,11 +48,14 @@ See [environment-report.md](environment-report.md) for full details.
 | `LICENSE` | MIT License for the repository |
 | `README.md` | Project overview, prerequisites, quick-start validation instructions, and security rules |
 | `aws/networking/provider.tf` | Terraform `>= 1.10.0` and `hashicorp/aws ~> 6.0` provider config (`ap-south-1`, `default_tags`) |
-| `aws/networking/variables.tf` | Input variables (`aws_region`, `project_name`, `environment`) |
-| `aws/networking/main.tf` | Phase 2 baseline data sources (`aws_caller_identity`, `aws_region`) |
-| `aws/networking/outputs.tf` | Region and dynamic account ID outputs |
-| `aws/networking/terraform.tfvars.example` | Safe example variable overrides for AWS networking |
+| `aws/networking/variables.tf` | Input variables (`aws_region`, `project_name`, `environment`, `availability_zone`, CIDRs, SG rule maps, `tags`) |
+| `aws/networking/main.tf` | Root AWS networking stack calling `modules/aws-vpc` plus `aws_caller_identity` / `aws_region` data sources |
+| `aws/networking/outputs.tf` | Outputs for account, region, VPC, subnets, AZ, IGW, route tables, and security groups |
+| `aws/networking/terraform.tfvars.example` | Safe example variable overrides for AWS networking (with restricted SG rule example) |
 | `aws/networking/.terraform.lock.hcl` | Provider dependency lockfile pinning `hashicorp/aws v6.75.0` |
+| `modules/aws-vpc/main.tf` | Reusable VPC module (VPC, restricted default SG, subnets, IGW, route tables, associations, tier SGs & rules) |
+| `modules/aws-vpc/variables.tf` | Reusable VPC module variables with CIDR and anti-`0.0.0.0/0` SSH/DB ingress validations |
+| `modules/aws-vpc/outputs.tf` | Reusable VPC module outputs (VPC, subnets, IGW, route tables, security groups) |
 | `azure/networking/provider.tf` | Terraform `>= 1.10.0` and `hashicorp/azurerm ~> 4.0` provider config (`features {}`, `use_cli = true`, dynamic `subscription_id`) |
 | `azure/networking/variables.tf` | Input variables (`subscription_id`, `azure_location`, `project_name`, `environment`) |
 | `azure/networking/main.tf` | Phase 2 baseline data source (`azurerm_client_config`) |
@@ -61,7 +64,7 @@ See [environment-report.md](environment-report.md) for full details.
 | `azure/networking/.terraform.lock.hcl` | Provider dependency lockfile pinning `hashicorp/azurerm v4.81.0` |
 | `aws/{compute,databases,containers}/.gitkeep` | Directory placeholders for upcoming AWS stacks |
 | `azure/{compute,databases,containers}/.gitkeep` | Directory placeholders for upcoming Azure stacks |
-| `modules/{aws-vpc,azure-vnet}/.gitkeep` | Directory placeholders for reusable networking modules |
+| `modules/azure-vnet/.gitkeep` | Directory placeholder for reusable Azure VNet module |
 | `shared/dns/.gitkeep` | Placeholder for Phase 11 Cloudflare DNS Terraform stack |
 | `app/src/.gitkeep` | Placeholder for Phase 7 Flask application |
 | `k8s/.gitkeep` | Placeholder for Phase 8 Kubernetes manifests |
@@ -119,19 +122,60 @@ See [environment-report.md](environment-report.md) for full details.
     - Used `minikube version` subcommand.
     - Recorded missing security/linting/cost tools in [environment-report.md](environment-report.md) for installation prior to Phase 6 / Phase 10.
 
+### Milestone 2: AWS Networking Implementation
+
+1. **Milestone Name:** Phase 3 — AWS Networking Implementation (Reusable VPC Module & Root Stack Plan)
+2. **Date and Time:** 2026-12-13 13:44–13:46 IST (UTC+05:30)
+3. **Objective:** Build the reusable `modules/aws-vpc` Terraform module and wire it into `aws/networking` with VPC (`10.0.0.0/16`), public (`10.0.1.0/24`) and private (`10.0.2.0/24`) subnets, Internet Gateway, route tables/associations, and restricted security groups without creating NAT Gateways or applying cloud resources.
+4. **Files Created:**
+   - `modules/aws-vpc/main.tf`
+   - `modules/aws-vpc/variables.tf`
+   - `modules/aws-vpc/outputs.tf`
+5. **Files Modified:**
+   - `aws/networking/main.tf` (wired `module "vpc"` to `../../modules/aws-vpc`)
+   - `aws/networking/variables.tf` (added `availability_zone`, `vpc_cidr`, `public_subnet_cidr`, `private_subnet_cidr`, `map_public_ip_on_launch`, `app_port`, SG rule maps, and `tags` while preserving Phase 2 variables)
+   - `aws/networking/outputs.tf` (added VPC, subnet, AZ, IGW, route table, and security group outputs)
+   - `aws/networking/terraform.tfvars.example` (added Phase 3 networking examples)
+   - `docs/architecture.md`, `docs/troubleshooting.md`, `README.md`, `docs/implementation-report.md`
+   - Removed `modules/aws-vpc/.gitkeep`
+6. **Technical Implementation Details:**
+   - **Region & Availability Zone:** `ap-south-1`, AZ `ap-south-1a` (configurable via `var.availability_zone`).
+   - **CIDR Allocation:** VPC `10.0.0.0/16` (with `enable_dns_support = true` and `enable_dns_hostnames = true`), public subnet `10.0.1.0/24` (`map_public_ip_on_launch = false`), private subnet `10.0.2.0/24` (`map_public_ip_on_launch = false`).
+   - **Routing:** `aws_internet_gateway.this` attached to VPC; `aws_route_table.public` has default route `0.0.0.0/0 → IGW` and associates `aws_subnet.public`; `aws_route_table.private` has only the implicit local VPC route (no IGW, no NAT Gateway) and associates `aws_subnet.private`.
+   - **Security Groups:**
+     - `aws_default_security_group.default` locks down the VPC's default security group with zero ingress/egress rules.
+     - `aws_security_group.public_app` allows configurable `public_ingress_rules` (default `{}`; variable validation rejects `0.0.0.0/0` for all protocols `-1`, SSH `22`, RDP `3389`, MySQL `3306`, and PostgreSQL `5432`), outbound `8080/tcp` to `private` SG, and configurable `public_egress_rules` (default `443/tcp` to `0.0.0.0/0`).
+     - `aws_security_group.private` allows inbound `8080/tcp` only from `referenced_security_group_id = aws_security_group.public_app.id` (plus configurable `private_ingress_rules` validating against `0.0.0.0/0`) and outbound `443/tcp` within `10.0.0.0/16`.
+   - **Tagging:** Provider `default_tags` (`Project`, `Environment`, `ManagedBy`, `Cloud`, `Component`) combined with module `local.common_tags` and per-resource `Name`/`Tier` tags.
+7. **Commands Executed:**
+   - `aws ec2 describe-availability-zones --region ap-south-1 --filters "Name=state,Values=available" ...`
+   - `terraform fmt -recursive`
+   - `cd aws/networking && terraform init -input=false && terraform validate && terraform plan -input=false`
+8. **Command Results:**
+   - `terraform fmt -recursive`: formatted and exited `0`.
+   - `terraform init -input=false`: initialized local backend, registered `module.vpc` in `../../modules/aws-vpc`, reused `hashicorp/aws v6.75.0` from `.terraform.lock.hcl`.
+   - `terraform validate`: `Success! The configuration is valid.`
+   - `terraform plan -input=false`: `Plan: 16 to add, 0 to change, 0 to destroy.` (10 outputs computed/marked `(known after apply)`).
+9. **Errors Encountered:**
+   - `aws ec2 describe-availability-zones --region ap-south-1` returned `UnauthorizedOperation` due to an explicit deny in AWS Organizations Service Control Policy `arn:aws:organizations::550681502676:policy/o-8bwwtsfxig/service_control_policy/p-cofsgflu`.
+10. **How Errors Were Resolved:**
+    - Avoided `data "aws_availability_zones"` in Terraform and parameterized `availability_zone` as a configurable variable (`default = "ap-south-1a"`), allowing `terraform plan` to succeed cleanly with exit code `0`. Documented the SCP restriction in [troubleshooting.md](troubleshooting.md) for verification prior to `terraform apply`.
+11. **Resources NOT YET Deployed:**
+    - None of the 16 planned AWS networking resources have been applied (`terraform apply` intentionally not executed).
+
 ---
 
 ## E. Terraform Infrastructure
 
 ### AWS (`aws/networking`)
 
-- **Resources Configured:** Baseline data sources only (`data.aws_caller_identity.current`, `data.aws_region.current`). No cloud resources created yet.
-- **CIDR Blocks:** Not yet configured (planned `10.0.0.0/16` in Phase 3).
-- **Region:** `ap-south-1`
+- **Resources Configured:** 16 planned resources via `module.vpc` (`../../modules/aws-vpc`): `aws_vpc`, `aws_default_security_group`, `aws_subnet` (public & private), `aws_internet_gateway`, `aws_route_table` (public & private), `aws_route` (`0.0.0.0/0` to IGW), `aws_route_table_association` (public & private), `aws_security_group` (`public_app` & `private`), `aws_vpc_security_group_ingress_rule` (`private_from_public_app`), and `aws_vpc_security_group_egress_rule` (`public_to_private_app`, `public_custom["https_outbound"]`, `private_vpc_internal`), plus `aws_caller_identity` & `aws_region` data sources.
+- **CIDR Blocks:** VPC `10.0.0.0/16`, Public Subnet `10.0.1.0/24`, Private Subnet `10.0.2.0/24`.
+- **Region / AZ:** `ap-south-1` / `ap-south-1a` (configurable).
 - **Provider Configuration:** `hashicorp/aws ~> 6.0` (locked at `v6.75.0`), `default_tags` enabled, AWS CLI credential chain.
 - **Backend Configuration:** Local (default) until Phase 5 remote S3 backend bootstrap.
-- **Validation Status:** `PASS` (`terraform fmt -check`, `terraform init`, `terraform validate`).
-- **Deployment Status:** Not deployed (0 resources applied).
+- **Validation Status:** `PASS` (`terraform fmt -recursive`, `terraform init -input=false`, `terraform validate`, `terraform plan -input=false`).
+- **Deployment Status:** Planned only (`16 to add, 0 to change, 0 to destroy`); NOT applied.
 
 ### Azure (`azure/networking`)
 
@@ -153,7 +197,7 @@ See [environment-report.md](environment-report.md) for full details.
 | Azure authentication | PASS | `az account show --output table` returned subscription `Azure for Students`, State `Enabled`, TenantId `4ef1f46f-18d8-4eaa-b388-cbf655fc8041` |
 | Terraform initialization | PASS | `terraform init -input=false` succeeded in `aws/networking` (`hashicorp/aws v6.75.0`) and `azure/networking` (`hashicorp/azurerm v4.81.0`) |
 | Terraform validation | PASS | `terraform fmt -check -recursive` exited `0`; `terraform validate` returned `Success! The configuration is valid.` for both stacks |
-| AWS plan | NOT STARTED | Deferred to Phase 3 after VPC/subnet resource implementation |
+| AWS plan | PASS | `cd aws/networking && terraform plan -input=false` exited `0`: `Plan: 16 to add, 0 to change, 0 to destroy.` |
 | Azure plan | NOT STARTED | Deferred to Phase 4 after VNet/subnet resource implementation |
 | Docker build | NOT STARTED | Deferred to Phase 7 (Flask app) |
 | Kubernetes deployment | NOT STARTED | Deferred to Phase 8 |
@@ -168,22 +212,25 @@ See [environment-report.md](environment-report.md) for full details.
 |---|---|---|
 | `/home/kalu/coding/cloudsbridge` not found | Directory name uses capitalized `Coding` (`/home/kalu/Coding/cloudsbridge`) | Located exact directory and used `/home/kalu/Coding/cloudsbridge` |
 | `minikube --version` error | `minikube` uses the `version` subcommand rather than `--version` | Ran `minikube version` and confirmed `v1.38.1` |
+| `aws ec2 describe-availability-zones` `UnauthorizedOperation` | AWS Organization SCP (`p-cofsgflu`) explicitly denies `ec2:DescribeAvailabilityZones` | Parameterized `availability_zone` via `var.availability_zone` (`ap-south-1a`) instead of `data.aws_availability_zones`; documented SCP verification needed before `apply` |
 
 ---
 
 ## H. Cost and Security
 
-- **Resources Generating Charges Currently:** None. No cloud resources have been provisioned.
+- **Resources Generating Charges Currently:** None. No cloud resources have been provisioned (`terraform apply` not run).
+- **Planned Phase 3 Cost Considerations:** AWS VPC, subnets, Internet Gateway, route tables, and security groups carry `$0.00/hour` recurring infrastructure charge in `ap-south-1` (only standard data transfer charges apply when traffic flows; NAT Gateways were intentionally omitted to avoid ~$0.045/hour + per-GB processing costs).
 - **Security Risks Identified:**
   - AWS IAM user `cli_arch` currently has `AdministratorAccess` and `AIDevOpsAgentFullAccess` attached. Documented as a temporary learning risk; must be replaced with least-privilege IAM policies before production/CI automation.
+  - AWS Organization SCP (`p-cofsgflu`) restricts at least `ec2:DescribeAvailabilityZones`; verify whether EC2 VPC creation actions are permitted before running `terraform apply`.
   - Azure subscription ID is intentionally not hardcoded in `.tf` or `.tfvars.example` files and must be passed dynamically via `ARM_SUBSCRIPTION_ID`.
-- **Cleanup Requirements:** None currently (local provider cache `.terraform/` is gitignored).
+- **Cleanup Requirements:** None currently (no cloud resources created; local `.terraform/` cache is gitignored).
 
 ---
 
 ## I. Pending Tasks
 
-- **Phase 3:** Implement AWS Networking (`aws/networking` + reusable `modules/aws-vpc`) and run `terraform plan`.
+- **Phase 3 Apply (Pending User Approval):** Run `terraform apply` for `aws/networking` only after explicit user approval (and after confirming SCP allows VPC creation).
 - **Phase 4:** Implement Azure Networking (`azure/networking` + reusable `modules/azure-vnet`) and run `terraform plan`.
 - **Phase 5:** Bootstrap remote state backends (AWS S3 + state locking; Azure Storage Account + private Blob Container) and migrate states.
 - **Phase 6:** Install `tflint` and `checkov`, run validation and security scans across Terraform stacks.
@@ -197,6 +244,6 @@ See [environment-report.md](environment-report.md) for full details.
 
 ## J. Final Outcome
 
-- **Completed so far:** Workspace inspection, environment and cloud authentication verification, initial repository structure, independent AWS (`v6.75.0`) and Azure (`v4.81.0`) Terraform provider configurations, formatting/init/validation checks, and initial documentation (`environment-report.md`, `implementation-report.md`, `README.md`, `docs/*`).
-- **Deployed:** Nothing deployed to AWS or Azure yet (per Phase 1–2 instructions).
-- **Next Milestone:** **Phase 3 — AWS Networking** (VPC `10.0.0.0/16`, public/private subnets, Internet Gateway, route tables, security groups, tags, and `terraform plan`).
+- **Completed so far:** Phase 1 & Phase 2 baseline plus Phase 3 AWS Networking reusable module (`modules/aws-vpc`) and root stack (`aws/networking`) validated and planned (`16 to add, 0 to change, 0 to destroy`).
+- **Deployed:** Nothing deployed to AWS or Azure yet (`terraform apply` intentionally withheld pending approval).
+- **Next Milestone:** **Phase 4 — Azure Networking** (Resource Group, VNet `10.10.0.0/16`, public/private subnets, NSGs, associations, tags, and `terraform plan`) — or `terraform apply` for AWS Networking if explicitly approved.
