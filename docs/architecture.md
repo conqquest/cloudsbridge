@@ -1,6 +1,6 @@
 # CloudBridge Architecture
 
-> Status: Initial skeleton (Phase 2). Detailed network, compute, database, Kubernetes, Atlantis, and DNS diagrams will be added as each phase is implemented and verified.
+> Status: AWS and Azure networking are implemented and validated by Terraform plan, but neither has been deployed. Compute, databases, Kubernetes, Atlantis, CI/CD, and DNS remain planned.
 
 ## Planned Multi-Cloud Workflow
 
@@ -16,9 +16,9 @@ Developer → GitHub Pull Request → Atlantis → Terraform Plan → Security S
 
 ---
 
-## AWS Networking Architecture (Phase 3 — Planned / Validated)
+## AWS Networking Architecture (Phase 3 — Implemented / Validated / Not Deployed)
 
-Implemented via reusable module [modules/aws-vpc](file:///home/kalu/Coding/cloudsbridge/modules/aws-vpc/main.tf) and invoked by root stack [aws/networking](file:///home/kalu/Coding/cloudsbridge/aws/networking/main.tf).
+Implemented via reusable module [modules/aws-vpc](../modules/aws-vpc/main.tf) and invoked by root stack [aws/networking](../aws/networking/main.tf).
 
 ```text
 AWS Region: ap-south-1 (AZ: ap-south-1a, configurable via var.availability_zone)
@@ -41,3 +41,21 @@ Default VPC Security Group: Locked down via aws_default_security_group (no ingre
 - **No NAT Gateway initially:** Avoids recurring hourly and per-GB NAT Gateway charges during early phases.
 - **Parameterized Availability Zone:** Avoids `data "aws_availability_zones"` because the active AWS Organization SCP (`p-cofsgflu`) explicitly denies `ec2:DescribeAvailabilityZones`.
 - **Standalone SG rules & routes:** Uses `aws_route` and `aws_vpc_security_group_{ingress,egress}_rule` resources for clean modularity and Terraform state diffs.
+
+## Azure Networking Architecture (Phase 4 — Implemented / Validated / Not Deployed)
+
+Implemented by [modules/azure-vnet](../modules/azure-vnet/main.tf) and invoked by [azure/networking](../azure/networking/main.tf).
+
+```text
+Azure Region: centralindia
+Resource Group: cloudbridge-dev-net-rg
+VNet: 10.10.0.0/16
+├── Public subnet: 10.10.1.0/24 + public NSG
+│   ├── Inbound Internet denied unless a higher priority custom ingress rule allows it
+│   └── Outbound HTTPS to Internet explicitly allowed
+└── Private subnet: 10.10.2.0/24 + private NSG
+    ├── TCP 8080 inbound from public subnet
+    └── Default outbound access disabled; Internet egress denied
+```
+
+The Azure plan is 15 additions, 0 changes, and 0 destroys. There is no NAT Gateway, public IP, VM, or managed Kubernetes resource. Review NSG platform default rules before deployment: the private NSG does not explicitly deny all Virtual Network inbound traffic, and the public NSG does not explicitly deny general Internet egress (Azure default NSG rules remain applicable).

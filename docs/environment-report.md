@@ -3,6 +3,8 @@
 **Verified At:** 2026-12-13 11:38 IST (UTC+05:30)
 **Workspace Path:** `/home/kalu/Coding/cloudsbridge`
 
+> This is an environment snapshot from the original setup. Repository and Terraform implementation status were re-audited on this date; see [implementation-report.md](implementation-report.md). Account, tenant, and subscription identifiers are intentionally omitted.
+
 ---
 
 ## 1. Operating System
@@ -46,17 +48,15 @@
 ### AWS (`aws sts get-caller-identity`)
 
 - **Status:** Authenticated (no credentials recorded in repository)
-- **IAM User ARN:** `arn:aws:iam::699281550273:user/cli_arch`
-- **Account ID:** `699281550273`
+- **Identity details:** Omitted from this report; do not publish raw identity output.
 - **Configured Default Region (`aws configure get region`):** `ap-south-1`
 
 ### Azure (`az account show --output table`)
 
 - **Status:** Authenticated via Azure CLI
 - **Environment:** `AzureCloud`
-- **Subscription Name:** `Azure for Students`
+- **Subscription details:** Omitted from this report; active subscription was resolved dynamically for the Terraform plan.
 - **Subscription State:** `Enabled` (`IsDefault: True`)
-- **Tenant ID:** `4ef1f46f-18d8-4eaa-b388-cbf655fc8041`
 - **Available Target Regions Verified:** `centralindia` (`Central India`, `Physical`), `southindia` (`South India`, `Physical`)
 
 ---
@@ -69,7 +69,7 @@
 2. **AzureRM 4.x `ARM_SUBSCRIPTION_ID` Environment Variable**
    - `ARM_SUBSCRIPTION_ID` is not exported in the default shell session (`no`).
    - AzureRM `~> 4.0` requires `subscription_id` via provider config or `ARM_SUBSCRIPTION_ID`. The project avoids hardcoding subscription IDs by expecting `export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"` at runtime.
-3. **Git Repository State**
-   - `/home/kalu/Coding/cloudsbridge` was initialized as a Git repository on branch `main` with no commits and no configured remote (`git remote -v` empty). A GitHub remote will be required before Phase 9 (Atlantis).
+3. **Git Repository State (original snapshot is stale)**
+   - Current audit: branch `main`, clean before audit documentation edits, four commits, and `origin` configured. See implementation report for current audit evidence.
 4. **Directory Case Sensitivity**
    - The workspace path on disk is `/home/kalu/Coding/cloudsbridge` (capital `C` in `Coding`).

@@ -1,6 +1,6 @@
 # CloudBridge Setup Guide
 
-> Status: Phase 1 & Phase 2 setup documented. Additional sections (remote backends, Docker, Kubernetes, Atlantis, security/cost tooling) will be added in subsequent phases.
+> Status: AWS and Azure networking are implemented and can be initialized, validated, and planned. Both use local state; remote state, application, Kubernetes, CI/CD, Atlantis, and security/cost tooling remain future work.
 
 ## 1. Prerequisites
 
@@ -54,4 +54,7 @@ terraform validate
 cd ../../azure/networking
 terraform init
 terraform validate
+terraform plan -input=false
 ```
+
+The Azure plan currently reports 15 additions, while AWS reports 16. Planning is not deployment; neither stack has been applied. Review plan output locally because Terraform outputs include cloud identity metadata.

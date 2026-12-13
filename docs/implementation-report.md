@@ -2,6 +2,32 @@
 
 > Mandatory living engineering record. Updated after every completed milestone with verified commands, outputs, and file changes.
 
+## Current Audit — 2026-12-13
+
+This audit supersedes stale status statements in the historical milestone notes below. Repository reviewed at commit `42de65c`; working tree was clean before this documentation update. Git remote `origin` is configured. No cloud resource has been applied by this audit.
+
+| Area | Actual status and evidence |
+|---|---|
+| Phase 1: repository foundation | Implemented; Git history contains four commits from initial scaffold through Azure networking. |
+| Phase 2: providers | Implemented. AWS provider `6.75.0` and AzureRM `4.81.0`; separate local-backend roots. |
+| Phase 3: AWS networking | Implemented and validated. `terraform fmt -check -recursive`, init, and validate passed. Plan: **16 to add, 0 to change, 0 to destroy**. Not deployed. |
+| Phase 4: Azure networking | Implemented and validated. `terraform fmt -check -recursive`, init, and validate passed. Plan: **15 to add, 0 to change, 0 to destroy**. Not deployed. |
+| Later phases | Not implemented beyond placeholders/Atlantis notes. No app, Kubernetes manifests, CI workflow, Atlantis config, Cloudflare config, or remote state backend is present. |
+
+### Current review findings
+
+- Both stacks commit `.terraform.lock.hcl`; current plans reused the locked providers. Both states are local. No state file is tracked.
+- The AWS stack has a public route to an Internet Gateway but no public IP assignment by default; its public security group has no ingress by default. The private subnet has no internet route or NAT. Private security group egress is TCP 443 within the VPC; the public group permits TCP 443 to the Internet and app traffic to the private group.
+- Azure creates a Resource Group, VNet, two subnets, two NSGs, explicit rules, and subnet associations. The private subnet disables default outbound access and has an explicit Internet egress deny. Review Azure built-in NSG rules: private inbound still inherits `AllowVNetInBound`; the public NSG has no explicit deny for general Internet egress, so the built-in outbound allow can permit more than the named HTTPS rule suggests.
+- The plans include no VM, NAT Gateway, public IP, load balancer, database, or Kubernetes resources. No cloud resources were created. No Terraform state was overwritten.
+- Source review found no credential/token/private-key literals in the tracked Terraform configuration or examples. Provider authentication uses the local AWS CLI chain and Azure CLI/environment. Terraform outputs expose account/tenant identifiers when plans are printed; avoid publishing raw plan logs.
+- AWS availability zone selection is hard-coded by default to `ap-south-1a`, avoiding the previously documented denied `DescribeAvailabilityZones` call. SCP permissions for eventual apply remain unverified.
+- Terraform init initially failed inside the restricted sandbox because registry DNS/network access was blocked. The authorized network retry succeeded. Azure CLI also required write access for its command log; no authentication configuration was changed.
+
+### Phase 5 recommendation (not started)
+
+Before implementing a backend, choose deliberately between the two independent states or a single shared state per environment. Define state naming/environment separation, encryption, access controls, recovery/versioning, and locking. AWS S3 native lockfiles are supported by current Terraform; avoid introducing a separately billed DynamoDB table without a clear compatibility need. Azure Blob leases provide locking but require a bootstrap storage account/container. Document bootstrap and migration explicitly, preserve current local state, and plan an approved migration only after reviewing backend costs and access requirements. No backend or cloud resource should be created as part of the audit.
+
 ---
 
 ## A. Project Overview
@@ -57,14 +83,14 @@ See [environment-report.md](environment-report.md) for full details.
 | `modules/aws-vpc/variables.tf` | Reusable VPC module variables with CIDR and anti-`0.0.0.0/0` SSH/DB ingress validations |
 | `modules/aws-vpc/outputs.tf` | Reusable VPC module outputs (VPC, subnets, IGW, route tables, security groups) |
 | `azure/networking/provider.tf` | Terraform `>= 1.10.0` and `hashicorp/azurerm ~> 4.0` provider config (`features {}`, `use_cli = true`, dynamic `subscription_id`) |
-| `azure/networking/variables.tf` | Input variables (`subscription_id`, `azure_location`, `project_name`, `environment`) |
-| `azure/networking/main.tf` | Phase 2 baseline data source (`azurerm_client_config`) |
-| `azure/networking/outputs.tf` | Location and tenant ID outputs |
+| `azure/networking/variables.tf` | Networking inputs including subscription, location, CIDRs, ports, NSG rules and tags |
+| `azure/networking/main.tf` | Phase 4 invocation of the reusable Azure VNet module and client config data source |
+| `azure/networking/outputs.tf` | Location, tenant ID, Resource Group, VNet, subnet, and NSG outputs |
 | `azure/networking/terraform.tfvars.example` | Safe example variable overrides for Azure networking |
 | `azure/networking/.terraform.lock.hcl` | Provider dependency lockfile pinning `hashicorp/azurerm v4.81.0` |
 | `aws/{compute,databases,containers}/.gitkeep` | Directory placeholders for upcoming AWS stacks |
 | `azure/{compute,databases,containers}/.gitkeep` | Directory placeholders for upcoming Azure stacks |
-| `modules/azure-vnet/.gitkeep` | Directory placeholder for reusable Azure VNet module |
+| `modules/azure-vnet/{main,variables,outputs}.tf` | Reusable Azure networking module |
 | `shared/dns/.gitkeep` | Placeholder for Phase 11 Cloudflare DNS Terraform stack |
 | `app/src/.gitkeep` | Placeholder for Phase 7 Flask application |
 | `k8s/.gitkeep` | Placeholder for Phase 8 Kubernetes manifests |
@@ -179,13 +205,14 @@ See [environment-report.md](environment-report.md) for full details.
 
 ### Azure (`azure/networking`)
 
-- **Resources Configured:** Baseline data source only (`data.azurerm_client_config.current`). No cloud resources created yet.
-- **CIDR Blocks:** Not yet configured (planned `10.10.0.0/16` in Phase 4).
-- **Region:** `centralindia` (verified available to subscription).
-- **Provider Configuration:** `hashicorp/azurerm ~> 4.0` (locked at `v4.81.0`), `features {}`, `use_cli = true`, `subscription_id` supplied via `ARM_SUBSCRIPTION_ID` / variable (`null` default).
-- **Backend Configuration:** Local (default) until Phase 5 Azure Blob Storage backend bootstrap.
-- **Validation Status:** `PASS` (`terraform fmt -check`, `terraform init`, `terraform validate`).
-- **Deployment Status:** Not deployed (0 resources applied).
+- **Resources Configured:** Resource Group, VNet, public/private subnets, public/private NSGs, NSG rules, and subnet-to-NSG associations (15 planned resources).
+- **CIDR Blocks:** VNet `10.10.0.0/16`; subnets `10.10.1.0/24` and `10.10.2.0/24`.
+- **Region:** `centralindia`.
+- **Provider Configuration:** `hashicorp/azurerm ~> 4.0` (locked at `v4.81.0`), `features {}`, `use_cli = true`, subscription supplied via `ARM_SUBSCRIPTION_ID` / optional variable.
+- **Backend Configuration:** Local; remote backend is not implemented.
+- **Validation Status:** `PASS` (`terraform fmt -check -recursive`, init, validate, plan).
+- **Plan:** `15 to add, 0 to change, 0 to destroy`.
+- **Deployment Status:** Not deployed; no resources applied.
 
 ---
 
@@ -193,12 +220,12 @@ See [environment-report.md](environment-report.md) for full details.
 
 | Test | Status | Evidence |
 |---|---|---|
-| AWS authentication | PASS | `aws sts get-caller-identity` returned Account `699281550273`, User `cli_arch`; `aws configure get region` returned `ap-south-1` |
-| Azure authentication | PASS | `az account show --output table` returned subscription `Azure for Students`, State `Enabled`, TenantId `4ef1f46f-18d8-4eaa-b388-cbf655fc8041` |
+| AWS authentication | PASS | AWS provider identity and region data sources resolved successfully during plan; identity values intentionally omitted |
+| Azure authentication | PASS | Azure CLI subscription context was resolved dynamically and provider plan succeeded; identifiers intentionally omitted |
 | Terraform initialization | PASS | `terraform init -input=false` succeeded in `aws/networking` (`hashicorp/aws v6.75.0`) and `azure/networking` (`hashicorp/azurerm v4.81.0`) |
 | Terraform validation | PASS | `terraform fmt -check -recursive` exited `0`; `terraform validate` returned `Success! The configuration is valid.` for both stacks |
 | AWS plan | PASS | `cd aws/networking && terraform plan -input=false` exited `0`: `Plan: 16 to add, 0 to change, 0 to destroy.` |
-| Azure plan | NOT STARTED | Deferred to Phase 4 after VNet/subnet resource implementation |
+| Azure plan | PASS | 15 to add, 0 to change, 0 to destroy; resources not applied |
 | Docker build | NOT STARTED | Deferred to Phase 7 (Flask app) |
 | Kubernetes deployment | NOT STARTED | Deferred to Phase 8 |
 | Atlantis integration | NOT STARTED | Deferred to Phase 9 |
@@ -219,20 +246,19 @@ See [environment-report.md](environment-report.md) for full details.
 ## H. Cost and Security
 
 - **Resources Generating Charges Currently:** None. No cloud resources have been provisioned (`terraform apply` not run).
-- **Planned Phase 3 Cost Considerations:** AWS VPC, subnets, Internet Gateway, route tables, and security groups carry `$0.00/hour` recurring infrastructure charge in `ap-south-1` (only standard data transfer charges apply when traffic flows; NAT Gateways were intentionally omitted to avoid ~$0.045/hour + per-GB processing costs).
+- **Phase 3 Cost Considerations:** The planned AWS networking stack includes no compute, NAT Gateway, or public IP resources. Data transfer can still incur charges; check current regional pricing before deployment. No cost estimate was generated in this audit.
 - **Security Risks Identified:**
   - AWS IAM user `cli_arch` currently has `AdministratorAccess` and `AIDevOpsAgentFullAccess` attached. Documented as a temporary learning risk; must be replaced with least-privilege IAM policies before production/CI automation.
   - AWS Organization SCP (`p-cofsgflu`) restricts at least `ec2:DescribeAvailabilityZones`; verify whether EC2 VPC creation actions are permitted before running `terraform apply`.
-  - Azure subscription ID is intentionally not hardcoded in `.tf` or `.tfvars.example` files and must be passed dynamically via `ARM_SUBSCRIPTION_ID`.
+  - Azure subscription ID is intentionally not hardcoded in `.tf` or `.tfvars.example` files and was supplied dynamically via `ARM_SUBSCRIPTION_ID` for validation and planning.
 - **Cleanup Requirements:** None currently (no cloud resources created; local `.terraform/` cache is gitignored).
 
 ---
 
 ## I. Pending Tasks
 
-- **Phase 3 Apply (Pending User Approval):** Run `terraform apply` for `aws/networking` only after explicit user approval (and after confirming SCP allows VPC creation).
-- **Phase 4:** Implement Azure Networking (`azure/networking` + reusable `modules/azure-vnet`) and run `terraform plan`.
-- **Phase 5:** Bootstrap remote state backends (AWS S3 + state locking; Azure Storage Account + private Blob Container) and migrate states.
+- **Phase 3/4 Deployment:** Not deployed. No apply is authorized by this audit; AWS SCP permissions remain unverified.
+- **Phase 5:** Design and document remote state backends (AWS S3 native lockfile; Azure Blob lease locking), bootstrap/recovery and migration. Preserve local state until a separately reviewed migration.
 - **Phase 6:** Install `tflint` and `checkov`, run validation and security scans across Terraform stacks.
 - **Phase 7:** Build and test containerized Flask application (`app/`).
 - **Phase 8:** Create Kubernetes manifests (`k8s/`), validate locally with `minikube`, and design ECR/EKS + ACR/AKS stacks (with cost approval before provisioning).
@@ -244,6 +270,6 @@ See [environment-report.md](environment-report.md) for full details.
 
 ## J. Final Outcome
 
-- **Completed so far:** Phase 1 & Phase 2 baseline plus Phase 3 AWS Networking reusable module (`modules/aws-vpc`) and root stack (`aws/networking`) validated and planned (`16 to add, 0 to change, 0 to destroy`).
+- **Completed so far:** Phases 1–4 implemented and plans validated. AWS plan: 16 additions; Azure plan: 15 additions; neither stack applied.
 - **Deployed:** Nothing deployed to AWS or Azure yet (`terraform apply` intentionally withheld pending approval).
-- **Next Milestone:** **Phase 4 — Azure Networking** (Resource Group, VNet `10.10.0.0/16`, public/private subnets, NSGs, associations, tags, and `terraform plan`) — or `terraform apply` for AWS Networking if explicitly approved.
+- **Next Milestone:** Plan Phase 5 remote state design and bootstrap/recovery documentation. Keep the current local state intact until a reviewed and approved migration plan is ready.

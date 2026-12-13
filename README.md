@@ -10,7 +10,7 @@ Developer → GitHub Pull Request → Atlantis → Terraform Plan → Security S
 
 ## Project Status
 
-Completed **Phase 1 (Environment Verification)**, **Phase 2 (Terraform Provider Configuration)**, and **Phase 3 (AWS Networking — Planned & Validated, Not Applied)**.
+Implemented: repository/provider baseline, AWS networking, and Azure networking (Phases 1–4). Current audit: formatting and both Terraform validations pass; AWS plan is 16 additions and Azure plan is 15 additions, with no changes or destroys. Neither stack has been applied. See the [implementation report](docs/implementation-report.md) for audit evidence and limitations.
 See [docs/environment-report.md](docs/environment-report.md) and [docs/implementation-report.md](docs/implementation-report.md) for verified status, tool versions, and milestone evidence.
 
 ## Repository Structure
@@ -28,8 +28,8 @@ cloudsbridge/
 │   ├── databases/           # Azure database resources (upcoming)
 │   └── containers/          # Azure ACR / AKS resources (upcoming)
 ├── modules/
-│   ├── aws-vpc/             # Reusable AWS VPC module (upcoming)
-│   └── azure-vnet/          # Reusable Azure VNet module (upcoming)
+│   ├── aws-vpc/             # Reusable AWS VPC module
+│   └── azure-vnet/          # Reusable Azure VNet module
 ├── shared/
 │   └── dns/                 # Cloudflare DNS configuration (upcoming)
 ├── app/                     # Containerized Flask application (upcoming)
@@ -94,7 +94,10 @@ cd azure/networking
 terraform fmt -check
 terraform init
 terraform validate
+terraform plan -input=false
 ```
+
+The Azure networking stack defines a Resource Group, VNet, two subnets, two NSGs, subnet associations, and configurable rules. The plan is read-only; do not apply it without explicit approval.
 
 ## Security Practices
 
