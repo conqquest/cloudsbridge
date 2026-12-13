@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars for local overrides (never commit terraform.tfvars).
+aws_region   = "ap-south-1"
+project_name = "cloudbridge"
+environment  = "dev"
