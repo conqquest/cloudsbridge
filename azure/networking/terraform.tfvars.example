@@ -1,5 +1,22 @@
 # Copy to terraform.tfvars for local overrides (never commit terraform.tfvars).
 # Supply subscription_id via: export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
-azure_location = "centralindia"
-project_name   = "cloudbridge"
-environment    = "dev"
+azure_location      = "centralindia"
+project_name        = "cloudbridge"
+environment         = "dev"
+vnet_cidr           = "10.10.0.0/16"
+public_subnet_cidr  = "10.10.1.0/24"
+private_subnet_cidr = "10.10.2.0/24"
+app_port            = 8080
+
+# Example restricted inbound rule (never use *, Any, Internet, or 0.0.0.0/0 for SSH/RDP/DBs)
+# public_ingress_rules = {
+#   trusted_https = {
+#     priority                   = 100
+#     protocol                   = "Tcp"
+#     source_port_range          = "*"
+#     destination_port_range     = "443"
+#     source_address_prefix      = "203.0.113.10/32"
+#     destination_address_prefix = "10.10.1.0/24"
+#     description                = "Allow HTTPS from trusted office IP"
+#   }
+# }
