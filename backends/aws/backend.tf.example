@@ -1,0 +1,5 @@
+# Opt-in only. Copy this file to aws/networking/backend.tf after remote storage
+# has been provisioned and migration has explicit approval.
+terraform {
+  backend "s3" {}
+}

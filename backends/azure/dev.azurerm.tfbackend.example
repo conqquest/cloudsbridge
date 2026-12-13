@@ -1,0 +1,5 @@
+use_azuread_auth     = true
+use_cli              = true
+storage_account_name = "REPLACE_WITH_CLOUDBRIDGE_DEV_STATE_ACCOUNT"
+container_name       = "tfstate"
+key                  = "networking-dev.tfstate"

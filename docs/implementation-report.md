@@ -4,7 +4,7 @@
 
 ## Current Audit — 2026-12-13
 
-This audit supersedes stale status statements in the historical milestone notes below. Repository reviewed at commit `42de65c`; working tree was clean before this documentation update. Git remote `origin` is configured. No cloud resource has been applied by this audit.
+This audit supersedes stale status statements in the historical milestone notes below. Repository reviewed at commit `42de65c`; working tree was clean before this Phase 5 change. Git remote `origin` is configured. No cloud resource has been applied by this audit or Phase 5.
 
 | Area | Actual status and evidence |
 |---|---|
@@ -12,7 +12,8 @@ This audit supersedes stale status statements in the historical milestone notes 
 | Phase 2: providers | Implemented. AWS provider `6.75.0` and AzureRM `4.81.0`; separate local-backend roots. |
 | Phase 3: AWS networking | Implemented and validated. `terraform fmt -check -recursive`, init, and validate passed. Plan: **16 to add, 0 to change, 0 to destroy**. Not deployed. |
 | Phase 4: Azure networking | Implemented and validated. `terraform fmt -check -recursive`, init, and validate passed. Plan: **15 to add, 0 to change, 0 to destroy**. Not deployed. |
-| Later phases | Not implemented beyond placeholders/Atlantis notes. No app, Kubernetes manifests, CI workflow, Atlantis config, Cloudflare config, or remote state backend is present. |
+| Phase 5: remote state | Backend templates, environment configs, and guarded bootstrap scripts are implemented. Remote storage provisioning and state migration are **NOT EXECUTED**. Existing roots remain on local state. |
+| Later phases | Not implemented beyond placeholders/Atlantis notes. No app, Kubernetes manifests, CI workflow, Atlantis config, or Cloudflare config is present. |
 
 ### Current review findings
 
@@ -24,9 +25,21 @@ This audit supersedes stale status statements in the historical milestone notes 
 - AWS availability zone selection is hard-coded by default to `ap-south-1a`, avoiding the previously documented denied `DescribeAvailabilityZones` call. SCP permissions for eventual apply remain unverified.
 - Terraform init initially failed inside the restricted sandbox because registry DNS/network access was blocked. The authorized network retry succeeded. Azure CLI also required write access for its command log; no authentication configuration was changed.
 
-### Phase 5 recommendation (not started)
+### Initial Phase 5 audit recommendation (addressed by the implementation below)
 
-Before implementing a backend, choose deliberately between the two independent states or a single shared state per environment. Define state naming/environment separation, encryption, access controls, recovery/versioning, and locking. AWS S3 native lockfiles are supported by current Terraform; avoid introducing a separately billed DynamoDB table without a clear compatibility need. Azure Blob leases provide locking but require a bootstrap storage account/container. Document bootstrap and migration explicitly, preserve current local state, and plan an approved migration only after reviewing backend costs and access requirements. No backend or cloud resource should be created as part of the audit.
+The initial recommendation was to decide state boundaries, encryption, access controls, recovery/versioning, locking, bootstrap, and migration before provisioning. The decisions and safe templates are recorded in the Phase 5 section below; provisioning and migration remain separate approval steps.
+
+### Phase 5 implementation — configuration and documentation only
+
+- **Status:** Prepared. Both Terraform roots remain unchanged and continue to use the local backend. No storage resources were created; no state was migrated, copied, deleted, or overwritten; no IAM/RBAC permissions were changed; bootstrap scripts were not executed.
+- **AWS design:** Separate S3 bucket per environment, default SSE-S3 encryption, versioning, Block Public Access, Bucket Owner Enforced ownership, TLS-only bucket policy, and S3 native lockfile (`use_lockfile = true`). State object and lock permissions are described as environment-scoped IAM requirements; scripts do not create policies or roles.
+- **Azure design:** Separate StorageV2 account/resource group per environment, private `tfstate` container, Entra ID/Azure CLI backend authentication, disabled Shared Key and public Blob access, HTTPS/TLS 1.2, storage firewall allowlist, Blob versioning and 30-day Blob/container soft delete. Blob lease locking is native to the backend.
+- **Environment separation:** AWS dev/prod use separate buckets; Azure dev/prod use separate accounts/containers. AWS/Azure state is never shared. Backend partial configs are separate for each environment.
+- **Files added:** `backends/aws/{backend.tf.example,dev.s3.tfbackend.example,prod.s3.tfbackend.example}`, `backends/azure/{backend.tf.example,dev.azurerm.tfbackend.example,prod.azurerm.tfbackend.example}`, `scripts/bootstrap-aws-state.sh`, and `scripts/bootstrap-azure-state.sh`.
+- **Files updated:** `.gitignore`, `README.md`, `docs/architecture.md`, `docs/setup-guide.md`, `docs/troubleshooting.md`, and this report.
+- **Validation:** See the final Phase 5 validation results below; cloud provisioning and migration are deliberately excluded.
+- **Cost:** No estimate generated. S3 storage, requests, and versions are metered; SSE-S3 avoids a customer-managed KMS key. Azure LRS Blob storage, transactions, and versions are metered. Retained versions/soft-deleted objects can grow over time.
+- **Remaining manual steps:** Review current pricing and network/account policy; obtain separately approved storage provisioning and role setup; run one bootstrap script per environment only after approval; verify controls; back up local state; then perform a separately approved migration and no-op plan review.
 
 ---
 
@@ -73,7 +86,7 @@ See [environment-report.md](environment-report.md) for full details.
 | `.gitignore` | Excludes Terraform state, `.terraform/`, local `.tfvars`, credentials, keys, `.env`, and Python cache files |
 | `LICENSE` | MIT License for the repository |
 | `README.md` | Project overview, prerequisites, quick-start validation instructions, and security rules |
-| `aws/networking/provider.tf` | Terraform `>= 1.10.0` and `hashicorp/aws ~> 6.0` provider config (`ap-south-1`, `default_tags`) |
+| `aws/networking/provider.tf` | Terraform `>= 1.10.0` and `hashicorp/aws ~> 6.0` provider config (`ap-south-1`, `default_tags`); no active backend block |
 | `aws/networking/variables.tf` | Input variables (`aws_region`, `project_name`, `environment`, `availability_zone`, CIDRs, SG rule maps, `tags`) |
 | `aws/networking/main.tf` | Root AWS networking stack calling `modules/aws-vpc` plus `aws_caller_identity` / `aws_region` data sources |
 | `aws/networking/outputs.tf` | Outputs for account, region, VPC, subnets, AZ, IGW, route tables, and security groups |
@@ -82,12 +95,14 @@ See [environment-report.md](environment-report.md) for full details.
 | `modules/aws-vpc/main.tf` | Reusable VPC module (VPC, restricted default SG, subnets, IGW, route tables, associations, tier SGs & rules) |
 | `modules/aws-vpc/variables.tf` | Reusable VPC module variables with CIDR and anti-`0.0.0.0/0` SSH/DB ingress validations |
 | `modules/aws-vpc/outputs.tf` | Reusable VPC module outputs (VPC, subnets, IGW, route tables, security groups) |
-| `azure/networking/provider.tf` | Terraform `>= 1.10.0` and `hashicorp/azurerm ~> 4.0` provider config (`features {}`, `use_cli = true`, dynamic `subscription_id`) |
+| `azure/networking/provider.tf` | Terraform `>= 1.10.0` and `hashicorp/azurerm ~> 4.0` provider config (`features {}`, `use_cli = true`, dynamic `subscription_id`); no active backend block |
 | `azure/networking/variables.tf` | Networking inputs including subscription, location, CIDRs, ports, NSG rules and tags |
 | `azure/networking/main.tf` | Phase 4 invocation of the reusable Azure VNet module and client config data source |
 | `azure/networking/outputs.tf` | Location, tenant ID, Resource Group, VNet, subnet, and NSG outputs |
 | `azure/networking/terraform.tfvars.example` | Safe example variable overrides for Azure networking |
 | `azure/networking/.terraform.lock.hcl` | Provider dependency lockfile pinning `hashicorp/azurerm v4.81.0` |
+| `backends/aws/` and `backends/azure/` | Opt-in backend block examples and dev/prod partial backend configs; not loaded by current roots |
+| `scripts/bootstrap-aws-state.sh`, `scripts/bootstrap-azure-state.sh` | Explicitly gated state storage bootstrap scripts; not executed |
 | `aws/{compute,databases,containers}/.gitkeep` | Directory placeholders for upcoming AWS stacks |
 | `azure/{compute,databases,containers}/.gitkeep` | Directory placeholders for upcoming Azure stacks |
 | `modules/azure-vnet/{main,variables,outputs}.tf` | Reusable Azure networking module |
@@ -199,7 +214,7 @@ See [environment-report.md](environment-report.md) for full details.
 - **CIDR Blocks:** VPC `10.0.0.0/16`, Public Subnet `10.0.1.0/24`, Private Subnet `10.0.2.0/24`.
 - **Region / AZ:** `ap-south-1` / `ap-south-1a` (configurable).
 - **Provider Configuration:** `hashicorp/aws ~> 6.0` (locked at `v6.75.0`), `default_tags` enabled, AWS CLI credential chain.
-- **Backend Configuration:** Local (default) until Phase 5 remote S3 backend bootstrap.
+- **Backend Configuration:** Local. Opt-in S3 backend examples now exist outside the root; not configured or initialized.
 - **Validation Status:** `PASS` (`terraform fmt -recursive`, `terraform init -input=false`, `terraform validate`, `terraform plan -input=false`).
 - **Deployment Status:** Planned only (`16 to add, 0 to change, 0 to destroy`); NOT applied.
 
@@ -209,7 +224,7 @@ See [environment-report.md](environment-report.md) for full details.
 - **CIDR Blocks:** VNet `10.10.0.0/16`; subnets `10.10.1.0/24` and `10.10.2.0/24`.
 - **Region:** `centralindia`.
 - **Provider Configuration:** `hashicorp/azurerm ~> 4.0` (locked at `v4.81.0`), `features {}`, `use_cli = true`, subscription supplied via `ARM_SUBSCRIPTION_ID` / optional variable.
-- **Backend Configuration:** Local; remote backend is not implemented.
+- **Backend Configuration:** Local. Opt-in Azure Blob backend examples now exist outside the root; not configured or initialized.
 - **Validation Status:** `PASS` (`terraform fmt -check -recursive`, init, validate, plan).
 - **Plan:** `15 to add, 0 to change, 0 to destroy`.
 - **Deployment Status:** Not deployed; no resources applied.
@@ -251,6 +266,7 @@ See [environment-report.md](environment-report.md) for full details.
   - AWS IAM user `cli_arch` currently has `AdministratorAccess` and `AIDevOpsAgentFullAccess` attached. Documented as a temporary learning risk; must be replaced with least-privilege IAM policies before production/CI automation.
   - AWS Organization SCP (`p-cofsgflu`) restricts at least `ec2:DescribeAvailabilityZones`; verify whether EC2 VPC creation actions are permitted before running `terraform apply`.
   - Azure subscription ID is intentionally not hardcoded in `.tf` or `.tfvars.example` files and was supplied dynamically via `ARM_SUBSCRIPTION_ID` for validation and planning.
+- **Phase 5 backend cost considerations:** No estimate generated and no backend provisioned. AWS S3 storage/requests/version retention and Azure LRS storage/transactions/version retention incur usage-based charges. Separate production storage increases the number of maintained resources. Check current regional pricing before provisioning.
 - **Cleanup Requirements:** None currently (no cloud resources created; local `.terraform/` cache is gitignored).
 
 ---
@@ -258,6 +274,7 @@ See [environment-report.md](environment-report.md) for full details.
 ## I. Pending Tasks
 
 - **Phase 3/4 Deployment:** Not deployed. No apply is authorized by this audit; AWS SCP permissions remain unverified.
+- **Phase 5 provisioning and migration:** Backend templates/scripts are prepared, but storage provisioning and state migration are **NOT EXECUTED**. Wait for separate explicit approval.
 - **Phase 5:** Design and document remote state backends (AWS S3 native lockfile; Azure Blob lease locking), bootstrap/recovery and migration. Preserve local state until a separately reviewed migration.
 - **Phase 6:** Install `tflint` and `checkov`, run validation and security scans across Terraform stacks.
 - **Phase 7:** Build and test containerized Flask application (`app/`).

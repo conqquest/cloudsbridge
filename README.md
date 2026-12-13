@@ -10,7 +10,7 @@ Developer → GitHub Pull Request → Atlantis → Terraform Plan → Security S
 
 ## Project Status
 
-Implemented: repository/provider baseline, AWS networking, and Azure networking (Phases 1–4). Current audit: formatting and both Terraform validations pass; AWS plan is 16 additions and Azure plan is 15 additions, with no changes or destroys. Neither stack has been applied. See the [implementation report](docs/implementation-report.md) for audit evidence and limitations.
+Implemented: repository/provider baseline, AWS networking, and Azure networking (Phases 1–4). Phase 5 backend templates, bootstrap scripts, and procedures are prepared but remote storage provisioning and state migration are **NOT EXECUTED**. The Terraform roots still use local state. See the [implementation report](docs/implementation-report.md) for current status and validation evidence.
 See [docs/environment-report.md](docs/environment-report.md) and [docs/implementation-report.md](docs/implementation-report.md) for verified status, tool versions, and milestone evidence.
 
 ## Repository Structure
@@ -35,6 +35,7 @@ cloudsbridge/
 ├── app/                     # Containerized Flask application (upcoming)
 ├── k8s/                     # Kubernetes manifests (upcoming)
 ├── atlantis/                # Atlantis server documentation and local setup
+├── backends/                # Opt-in AWS S3 and Azure Blob backend examples
 ├── scripts/                 # Helper and validation scripts
 └── docs/                    # Architecture, setup, troubleshooting, and reports
 ```
@@ -104,6 +105,11 @@ The Azure networking stack defines a Resource Group, VNet, two subnets, two NSGs
 - Never commit `.tfstate`, `.tfvars`, `.env`, keys, or credential files.
 - Never hardcode AWS keys, Azure subscription IDs, or API tokens in Terraform files.
 - Do not run `terraform apply` or `terraform destroy` without review and explicit approval.
+- State backend examples do not contain credentials. Keep state backups private; Terraform state can contain secrets.
+
+## Phase 5 — Remote State (Prepared, Not Provisioned)
+
+AWS and Azure remain independent state backends, with separate development and production storage. Backend blocks are opt-in examples under `backends/`; they are not loaded by the existing roots, so the current local state workflow remains active. Bootstrap scripts are **not executed**. See the [Phase 5 setup and migration guide](docs/setup-guide.md#4-phase-5-remote-state-opt-in-only).
 
 ## Documentation
 

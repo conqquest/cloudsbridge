@@ -17,6 +17,7 @@ terraform.rc
 *.tfvars
 *.tfvars.json
 !*.tfvars.example
+*.tfbackend
 
 # Secrets, keys, and environment files
 .env
